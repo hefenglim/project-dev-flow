@@ -1,0 +1,99 @@
+# 測試計畫的範例：複製到 repo 根目錄，改名 regress-plan.toml，把測項換成自己的。
+# 欄位說明見 test-time-prediction-spec.md §3.1。
+#
+# 新增測項時（§8.2）：
+#   1. 能不能並行？固定的連接埠、固定路徑、整台電腦的狀態、只能開一份的東西，都沒有就是 "yes"（不用寫）
+#   2. python tools/regress.py <測項>              跑綠
+#   3. python tools/regress.py --save-baseline     寫入基準用時（sec_draft），不要自己填
+#   4. python tools/regress.py --advise <測項>     看它讓全套多幾秒
+#   5. 和測試放同一個 commit
+
+[settings]
+# 從輸出讀「跑了幾條」，讀到 0 或讀不到就算紅。各測項用不同的框架時，寫在測項裡
+ran = '^Ran (\d+) test'
+# 磁碟上符合的檔，都要有測項負責
+test_files = ["tests/test_*.py", "web/tests/*.test.js"]
+# 改到這些就等於每個測項都受影響（--affected 用）
+everything = ["tests/support/", "requirements.txt"]
+# 這裡的檔沒有任何測項涵蓋時，會提醒
+sources = ["src/", "web/"]
+# 同時跑幾個：1 以下是邏輯核心數的比例，其他是固定的個數。先用 0.5，再照 --advise 和報告的 CPU 調整（§8.4）
+workers = 0.5
+
+# 同時最多幾個測項用這個資源；沒寫的就是 1
+[resources]
+fake-server = 1
+browser = 2
+
+
+# ── 核心 ──
+
+[[item]]
+name = "export"
+run = ["{python}", "-m", "unittest", "tests.test_export"]
+files = ["tests/test_export.py"]
+covers = ["src/export.py", "src/io/"]
+smoke = true
+timeout = 60
+
+[[item]]
+name = "report"
+run = ["{python}", "-m", "unittest", "tests.test_report"]
+files = ["tests/test_report.py"]
+covers = ["src/report.py", "src/io/"]
+timeout = 60
+
+
+# ── 同步（用到假伺服器）──
+
+[[item]]
+name = "sync"
+run = ["{python}", "-m", "unittest", "tests.test_sync"]
+files = ["tests/test_sync.py"]
+covers = ["src/sync/"]
+parallel = "shared:fake-server"
+note = "假伺服器用固定的連接埠 8099，只能開一份"
+timeout = 120
+
+[[item]]
+name = "resume"
+run = ["{python}", "-m", "unittest", "tests.test_resume"]
+files = ["tests/test_resume.py"]
+covers = ["src/sync/"]
+parallel = "shared:fake-server"
+note = "同上"
+timeout = 120
+
+
+# ── 網頁（別的測試框架也可以）──
+
+[[item]]
+name = "web-form"
+run = ["node", "--test", "--test-concurrency=1", "web/tests/form.test.js"]
+ran = '^(?:# |ℹ )pass (\d+)'
+files = ["web/tests/form.test.js"]
+covers = ["web/form.js"]
+smoke = true
+timeout = 60
+
+[[item]]
+name = "web-screens"
+run = ["node", "--test", "--test-concurrency=1", "web/tests/screens.test.js"]
+ran = '^(?:# |ℹ )pass (\d+)'
+files = ["web/tests/screens.test.js"]
+covers = ["web/"]
+parallel = "shared:browser"
+note = "開無頭瀏覽器，同時開超過 2 個會變得很慢"
+timeout = 180
+
+
+# ── 影響整台電腦的 ──
+
+[[item]]
+name = "clock"
+run = ["{python}", "-m", "unittest", "tests.test_clock"]
+files = ["tests/test_clock.py"]
+covers = ["src/schedule.py"]
+parallel = "exclusive"
+note = "會改系統時區"
+timeout = 60
